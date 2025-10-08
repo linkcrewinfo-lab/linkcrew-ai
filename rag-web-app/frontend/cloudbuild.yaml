@@ -1,0 +1,7 @@
+steps:
+- name: 'gcr.io/cloud-builders/docker'
+  args: ['build', '--network', 'cloudbuild', '--no-cache', '-t', 'asia-northeast1-docker.pkg.dev/$PROJECT_ID/rag-app/rag-frontend', '.']
+  timeout: 1200s
+images:
+- 'asia-northeast1-docker.pkg.dev/$PROJECT_ID/rag-app/rag-frontend'
+timeout: 1800s

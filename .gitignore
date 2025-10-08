@@ -1,0 +1,54 @@
+# Node modules
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build outputs
+build/
+dist/
+*.log
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+ENV/
+env/
+
+# Claude
+.claude/
+.claude.json
+.claude.json.backup
+
+# Other
+.cache/
+.config/
+.local/
+.npm/
+.rustup/
+.gemini/
+.codeoss/
+.codex/
+.docker/
+.sudo_as_admin_successful
+.bash_history
