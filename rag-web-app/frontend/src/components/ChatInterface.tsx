@@ -26,6 +26,8 @@ import {
 } from '@mui/icons-material';
 import axios from 'axios';
 import MarkdownRenderer from './MarkdownRenderer';
+import DigitalHeader from './DigitalHeader';
+import WelcomeScreen from './WelcomeScreen';
 
 interface Message {
   id: number;
@@ -41,14 +43,19 @@ interface ChatResponse {
   type?: 'internal' | 'general';
 }
 
-// タイピングインジケーターコンポーネント
+interface HistoryMessage {
+  role: string;
+  content: string;
+}
+
+// タイピングインジケーターコンポーネント（ターミナルスタイル）
 const TypingIndicator: React.FC = () => (
   <Box
     sx={{
       display: 'flex',
       alignItems: 'center',
-      gap: 0.5,
-      p: 2,
+      gap: 1,
+      p: 1,
       '@keyframes bounce': {
         '0%, 80%, 100%': {
           transform: 'scale(0)',
@@ -61,52 +68,53 @@ const TypingIndicator: React.FC = () => (
       },
     }}
   >
-    <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main' }}>
-      <BotIcon sx={{ fontSize: 16 }} />
-    </Avatar>
-    <Box
+    <Typography
       sx={{
-        background: 'rgba(255, 255, 255, 0.95)',
-        borderRadius: '20px 20px 20px 5px',
-        p: 2,
-        backdropFilter: 'blur(10px)',
-        border: '1px solid rgba(255, 255, 255, 0.2)',
-        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)',
+        fontFamily: '"Share Tech Mono", monospace',
+        fontSize: { xs: '0.8rem', sm: '0.9rem' },
+        color: '#00ff41',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.5,
       }}
     >
-      <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
+      $ 処理中
+      <Box
+        sx={{
+          display: 'inline-flex',
+          gap: 0.5,
+          ml: 0.5,
+        }}
+      >
         <Box
           sx={{
-            width: 8,
-            height: 8,
+            width: 6,
+            height: 6,
             borderRadius: '50%',
-            bgcolor: 'primary.main',
+            bgcolor: '#00ff41',
             animation: 'bounce 1.4s ease-in-out 0s infinite both',
           }}
         />
         <Box
           sx={{
-            width: 8,
-            height: 8,
+            width: 6,
+            height: 6,
             borderRadius: '50%',
-            bgcolor: 'primary.main',
+            bgcolor: '#00ff41',
             animation: 'bounce 1.4s ease-in-out 0.16s infinite both',
           }}
         />
         <Box
           sx={{
-            width: 8,
-            height: 8,
+            width: 6,
+            height: 6,
             borderRadius: '50%',
-            bgcolor: 'primary.main',
+            bgcolor: '#00ff41',
             animation: 'bounce 1.4s ease-in-out 0.32s infinite both',
           }}
         />
-        <Typography variant="caption" sx={{ ml: 1, color: 'text.secondary' }}>
-          考え中...
-        </Typography>
       </Box>
-    </Box>
+    </Typography>
   </Box>
 );
 
@@ -118,6 +126,12 @@ const ChatInterface: React.FC = () => {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+
+  // セッションIDを生成（ページロード時に1回のみ）
+  const [sessionId] = useState(() => {
+    return `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  });
+  const [conversationTurn, setConversationTurn] = useState(1);
 
   const scrollToBottom = () => {
     if (messagesContainerRef.current) {
@@ -132,6 +146,17 @@ const ChatInterface: React.FC = () => {
     }
   }, [messages]);
 
+  // 会話履歴を最新10件に制限して取得
+  const getConversationHistory = (): HistoryMessage[] => {
+    // 最新10件のメッセージを取得
+    const recentMessages = messages.slice(-10);
+
+    return recentMessages.map(msg => ({
+      role: msg.isUser ? 'user' : 'model',
+      content: msg.text
+    }));
+  };
+
   const sendMessage = async () => {
     if (!inputText.trim() || isLoading) return;
 
@@ -143,6 +168,7 @@ const ChatInterface: React.FC = () => {
     };
 
     setMessages(prev => [...prev, userMessage]);
+    const currentInput = inputText;
     setInputText('');
     setIsLoading(true);
     setError(null);
@@ -152,9 +178,17 @@ const ChatInterface: React.FC = () => {
       const apiUrl = process.env.REACT_APP_API_URL ||
                      'https://rag-backend-1052146269330.asia-northeast1.run.app';
 
+      // 会話履歴を取得（現在のメッセージを追加する前の状態）
+      const history = getConversationHistory();
+
       console.log('API URL:', apiUrl);
+      console.log('History:', history);
+
       const response = await axios.post<ChatResponse>(`${apiUrl}/chat`, {
-        prompt: inputText,
+        prompt: currentInput,
+        history: history,
+        session_id: sessionId,
+        conversation_turn: conversationTurn,
       }, {
         timeout: 120000, // 120秒タイムアウト
         headers: {
@@ -181,6 +215,7 @@ const ChatInterface: React.FC = () => {
       };
 
       setMessages(prev => [...prev, botMessage]);
+      setConversationTurn(prev => prev + 1);
     } catch (error: any) {
       console.error('API Error:', error);
       let errorMessage = 'メッセージの送信に失敗しました。もう一度お試しください。';
@@ -232,40 +267,7 @@ const ChatInterface: React.FC = () => {
       }}
     >
       {/* Header */}
-      <Paper
-        elevation={0}
-        sx={{
-          mb: 2,
-          p: { xs: 1.5, sm: 2 },
-          background: 'rgba(255, 255, 255, 0.1)',
-          backdropFilter: 'blur(20px)',
-          borderRadius: '20px',
-          border: '1px solid rgba(255, 255, 255, 0.2)',
-        }}
-      >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 } }}>
-          <Avatar
-            sx={{
-              background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
-              width: { xs: 36, sm: 48 },
-              height: { xs: 36, sm: 48 },
-              boxShadow: '0 8px 32px rgba(99, 102, 241, 0.3)',
-            }}
-          >
-            <BotIcon sx={{ fontSize: { xs: 18, sm: 24 } }} />
-          </Avatar>
-          <Typography
-            variant={isMobile ? "h6" : "h5"}
-            sx={{
-              color: 'white',
-              fontWeight: 700,
-              textShadow: '0 2px 4px rgba(0,0,0,0.3)',
-            }}
-          >
-            LiNKCREW-AI
-          </Typography>
-        </Box>
-      </Paper>
+      <DigitalHeader />
 
       {/* Messages Area */}
       <Box
@@ -279,176 +281,113 @@ const ChatInterface: React.FC = () => {
           display: 'flex',
           flexDirection: 'column',
           justifyContent: messages.length === 0 ? 'center' : 'flex-start',
-          gap: { xs: 1, sm: 1.5 },
+          gap: { xs: 0.5, sm: 1 },
           px: { xs: 0.5, sm: 1 },
           width: '100%',
+          background: 'transparent',
           // カスタムスクロールバー
           '&::-webkit-scrollbar': {
             width: '6px',
           },
           '&::-webkit-scrollbar-track': {
-            background: 'rgba(255, 255, 255, 0.1)',
+            background: 'rgba(0, 255, 65, 0.1)',
             borderRadius: '10px',
           },
           '&::-webkit-scrollbar-thumb': {
-            background: 'rgba(255, 255, 255, 0.3)',
+            background: 'rgba(0, 255, 65, 0.3)',
             borderRadius: '10px',
             '&:hover': {
-              background: 'rgba(255, 255, 255, 0.5)',
+              background: 'rgba(0, 255, 65, 0.5)',
             },
           },
         }}
       >
-        {messages.length === 0 && (
-          <Box
-            sx={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              textAlign: 'center',
-              color: 'white',
-              py: { xs: 4, sm: 6 },
-            }}
-          >
-            <PsychologyIcon
-              sx={{
-                fontSize: { xs: 48, sm: 64, md: 80 },
-                mb: 2,
-                opacity: 0.7,
-                filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.3))',
-              }}
-            />
-            <Typography
-              variant={isMobile ? "h6" : "h4"}
-              sx={{
-                mb: 1,
-                fontWeight: 600,
-                textShadow: '0 2px 4px rgba(0,0,0,0.3)',
-              }}
-            >
-              こんにちは！
-            </Typography>
-            <Typography
-              variant="body1"
-              sx={{
-                opacity: 0.8,
-                fontSize: { xs: '0.875rem', sm: '1rem' },
-                textShadow: '0 1px 2px rgba(0,0,0,0.3)',
-              }}
-            >
-              何かご質問はありますか？
-            </Typography>
-          </Box>
-        )}
+        {messages.length === 0 && <WelcomeScreen />}
 
         {messages.map((message) => (
           <Fade key={message.id} in timeout={300}>
             <Box
               sx={{
                 display: 'flex',
-                justifyContent: message.isUser ? 'flex-end' : 'flex-start',
-                alignItems: 'flex-start',
-                gap: 1,
-                mb: 1,
+                flexDirection: 'column',
+                gap: 0.5,
+                mb: 0.5,
               }}
             >
-              {!message.isUser && (
-                <Avatar
+              {/* ターミナルスタイルのメッセージ */}
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 1,
+                }}
+              >
+                <Typography
+                  component="div"
                   sx={{
-                    width: { xs: 28, sm: 32 },
-                    height: { xs: 28, sm: 32 },
-                    bgcolor: 'primary.main',
-                    mt: 0.5,
+                    fontFamily: '"Share Tech Mono", monospace',
+                    fontSize: { xs: '0.8rem', sm: '0.95rem' },
+                    color: message.isUser ? '#00ff41' : '#ffffff',
+                    textShadow: message.isUser
+                      ? '0 0 10px #00ff41'
+                      : '0 0 10px rgba(99, 102, 241, 0.8)',
+                    lineHeight: 1.6,
+                    wordBreak: 'break-word',
+                    overflowWrap: 'break-word',
+                    whiteSpace: 'pre-wrap',
                   }}
                 >
-                  <BotIcon sx={{ fontSize: { xs: 14, sm: 16 } }} />
-                </Avatar>
-              )}
+                  <Box component="span" sx={{ color: message.isUser ? '#00ff41' : '#6366f1', mr: 1 }}>
+                    {message.isUser ? '>' : '$'}
+                  </Box>
+                  {message.isUser ? (
+                    message.text
+                  ) : (
+                    <Box component="span">
+                      {/* AIメッセージはMarkdownRenderer使用 */}
+                      <MarkdownRenderer content={message.text} />
+                    </Box>
+                  )}
+                </Typography>
+              </Box>
 
-              <Paper
-                elevation={0}
+              {/* タイムスタンプと タイプバッジ */}
+              <Box
                 sx={{
-                  p: { xs: 1.5, sm: 2 },
-                  maxWidth: { xs: '85%', sm: '75%', md: '70%' },
-                  width: 'fit-content',
-                  wordBreak: 'break-word',
-                  overflowWrap: 'break-word',
-                  background: message.isUser
-                    ? 'rgba(99, 102, 241, 0.7)'
-                    : 'rgba(255, 255, 255, 0.1)',
-                  color: 'white',
-                  borderRadius: message.isUser ? '20px 20px 5px 20px' : '20px 20px 20px 5px',
-                  backdropFilter: 'blur(20px)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
-                  boxShadow: message.isUser
-                    ? '0 8px 32px rgba(99, 102, 241, 0.3)'
-                    : '0 4px 20px rgba(0, 0, 0, 0.1)',
-                  transition: 'transform 0.2s ease',
-                  '&:hover': {
-                    transform: 'translateY(-1px)',
-                  },
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1,
+                  ml: 2,
                 }}
               >
                 {!message.isUser && (
-                  <Box sx={{ display: 'flex', alignItems: 'center', mb: 1, gap: 1 }}>
-                    <Chip
-                      size="small"
-                      label={message.type === 'internal' ? '📚 LiNKCREW-knowledge' : '🌐 一般回答'}
-                      sx={{
-                        fontSize: { xs: '0.65rem', sm: '0.7rem' },
-                        height: { xs: 18, sm: 20 },
-                        background: message.type === 'internal'
-                          ? 'rgba(76, 175, 80, 0.2)'
-                          : 'rgba(33, 150, 243, 0.2)',
-                        color: 'white',
-                        border: `1px solid ${message.type === 'internal' ? 'rgba(76, 175, 80, 0.5)' : 'rgba(33, 150, 243, 0.5)'}`,
-                      }}
-                    />
-                  </Box>
-                )}
-
-                {message.isUser ? (
-                  <Typography
-                    variant="body1"
+                  <Chip
+                    size="small"
+                    label={message.type === 'internal' ? 'LiNKCREW-knowledge' : '一般回答'}
                     sx={{
-                      lineHeight: 1.6,
-                      fontSize: { xs: '0.875rem', sm: '1rem' },
+                      fontSize: { xs: '0.6rem', sm: '0.65rem' },
+                      height: { xs: 16, sm: 18 },
+                      fontFamily: '"Share Tech Mono", monospace',
+                      background: message.type === 'internal'
+                        ? 'rgba(0, 255, 65, 0.2)'
+                        : 'rgba(99, 102, 241, 0.2)',
+                      color: message.type === 'internal' ? '#00ff41' : '#6366f1',
+                      border: `1px solid ${message.type === 'internal' ? 'rgba(0, 255, 65, 0.5)' : 'rgba(99, 102, 241, 0.5)'}`,
                     }}
-                  >
-                    {message.text}
-                  </Typography>
-                ) : (
-                  <MarkdownRenderer content={message.text} />
+                  />
                 )}
-
                 <Typography
                   variant="caption"
                   sx={{
-                    mt: 1,
-                    display: 'block',
-                    opacity: 0.7,
-                    textAlign: message.isUser ? 'right' : 'left',
-                    fontSize: { xs: '0.65rem', sm: '0.75rem' },
+                    fontFamily: '"Share Tech Mono", monospace',
+                    opacity: 0.5,
+                    fontSize: { xs: '0.6rem', sm: '0.7rem' },
+                    color: '#ffffff',
                   }}
                 >
-                  {message.timestamp.toLocaleTimeString()}
+                  [{message.timestamp.toLocaleTimeString()}]
                 </Typography>
-              </Paper>
-
-              {message.isUser && (
-                <Avatar
-                  sx={{
-                    width: { xs: 28, sm: 32 },
-                    height: { xs: 28, sm: 32 },
-                    bgcolor: 'secondary.main',
-                    mt: 0.5,
-                  }}
-                >
-                  <Typography variant="caption" sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }}>
-                    You
-                  </Typography>
-                </Avatar>
-              )}
+              </Box>
             </Box>
           </Fade>
         ))}
@@ -463,6 +402,8 @@ const ChatInterface: React.FC = () => {
             my: 1,
             borderRadius: '12px',
             backdropFilter: 'blur(10px)',
+            fontFamily: '"Share Tech Mono", monospace',
+            fontSize: { xs: '0.75rem', sm: '0.85rem' },
           }}
           onClose={() => setError(null)}
         >
@@ -470,19 +411,28 @@ const ChatInterface: React.FC = () => {
         </Alert>
       )}
 
-      {/* Input Area */}
-      <Paper
-        elevation={0}
+      {/* Input Area - ターミナルスタイル */}
+      <Box
         sx={{
           mt: 2,
-          p: { xs: 1.5, sm: 2 },
-          background: 'rgba(255, 255, 255, 0.1)',
-          backdropFilter: 'blur(20px)',
-          borderRadius: '20px',
-          border: '1px solid rgba(255, 255, 255, 0.2)',
+          p: { xs: 1, sm: 1.5 },
+          background: 'rgba(0, 0, 0, 0.3)',
+          backdropFilter: 'blur(10px)',
+          borderRadius: '8px',
+          border: '1px solid rgba(0, 255, 65, 0.3)',
         }}
       >
         <Stack direction="row" spacing={1} alignItems="center">
+          <Box
+            sx={{
+              color: '#00ff41',
+              fontFamily: '"Share Tech Mono", monospace',
+              fontSize: { xs: '0.9rem', sm: '1rem' },
+              mr: 0.5,
+            }}
+          >
+            {'>'}
+          </Box>
           <TextField
             fullWidth
             multiline
@@ -490,36 +440,40 @@ const ChatInterface: React.FC = () => {
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onKeyPress={handleKeyPress}
-            placeholder="メッセージを入力してください..."
+            placeholder="コマンドを入力..."
             disabled={isLoading}
             size={isMobile ? "small" : "medium"}
             sx={{
               '& .MuiOutlinedInput-root': {
-                background: 'rgba(255, 255, 255, 0.9)',
-                borderRadius: '16px',
+                background: 'rgba(0, 0, 0, 0.5)',
+                borderRadius: '4px',
+                fontFamily: '"Share Tech Mono", monospace',
+                color: '#00ff41',
                 transition: 'all 0.3s ease',
-                minHeight: 'auto',
                 '&:hover': {
-                  background: 'rgba(255, 255, 255, 0.95)',
-                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)',
+                  background: 'rgba(0, 0, 0, 0.6)',
                 },
                 '&.Mui-focused': {
-                  background: 'rgba(255, 255, 255, 1)',
-                  boxShadow: '0 8px 24px rgba(99, 102, 241, 0.2)',
+                  background: 'rgba(0, 0, 0, 0.7)',
                 },
                 '& fieldset': {
-                  borderColor: 'rgba(99, 102, 241, 0.3)',
+                  borderColor: 'rgba(0, 255, 65, 0.3)',
                 },
                 '&:hover fieldset': {
-                  borderColor: 'rgba(99, 102, 241, 0.5)',
+                  borderColor: 'rgba(0, 255, 65, 0.5)',
                 },
                 '&.Mui-focused fieldset': {
-                  borderColor: 'rgba(99, 102, 241, 0.8)',
+                  borderColor: 'rgba(0, 255, 65, 0.8)',
                 },
               },
               '& .MuiInputBase-input': {
-                py: { xs: 1.25, sm: 1.5 },
-                fontSize: { xs: '0.875rem', sm: '1rem' },
+                py: { xs: 0.75, sm: 1 },
+                fontSize: { xs: '0.8rem', sm: '0.9rem' },
+                fontFamily: '"Share Tech Mono", monospace',
+                '&::placeholder': {
+                  color: 'rgba(0, 255, 65, 0.5)',
+                  opacity: 1,
+                },
               },
             }}
           />
@@ -530,27 +484,31 @@ const ChatInterface: React.FC = () => {
             size={isMobile ? "small" : "medium"}
             sx={{
               minWidth: 'auto',
-              px: { xs: 2, sm: 3 },
-              py: { xs: 1, sm: 1.5 },
-              borderRadius: '16px',
-              background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
-              boxShadow: '0 8px 32px rgba(99, 102, 241, 0.3)',
+              px: { xs: 2, sm: 2.5 },
+              py: { xs: 0.75, sm: 1 },
+              borderRadius: '4px',
+              background: 'rgba(0, 255, 65, 0.2)',
+              border: '1px solid rgba(0, 255, 65, 0.5)',
+              color: '#00ff41',
+              fontFamily: '"Share Tech Mono", monospace',
+              fontSize: { xs: '0.75rem', sm: '0.85rem' },
+              boxShadow: '0 0 20px rgba(0, 255, 65, 0.3)',
               transition: 'all 0.3s ease',
               '&:hover': {
-                background: 'linear-gradient(135deg, #5855eb 0%, #7c3aed 100%)',
-                transform: 'translateY(-2px)',
-                boxShadow: '0 12px 40px rgba(99, 102, 241, 0.4)',
+                background: 'rgba(0, 255, 65, 0.3)',
+                boxShadow: '0 0 30px rgba(0, 255, 65, 0.5)',
               },
               '&:disabled': {
-                background: 'rgba(255, 255, 255, 0.3)',
-                color: 'rgba(255, 255, 255, 0.5)',
+                background: 'rgba(255, 255, 255, 0.1)',
+                color: 'rgba(255, 255, 255, 0.3)',
+                border: '1px solid rgba(255, 255, 255, 0.2)',
               },
             }}
           >
-            <SendIcon fontSize={isMobile ? "small" : "medium"} />
+            送信
           </Button>
         </Stack>
-      </Paper>
+      </Box>
     </Container>
   );
 };

@@ -5,6 +5,8 @@ import os
 from google import genai
 from google.genai import types
 import logging
+from google.cloud import bigquery
+from datetime import datetime
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -23,10 +25,22 @@ PROJECT_ID = os.getenv("GOOGLE_CLOUD_PROJECT", "orbital-caldron-471512-s6")
 APP_LOCATION = os.getenv("APP_LOCATION", "asia-northeast1")
 RAG_LOCATION = os.getenv("RAG_LOCATION", "us-east4")
 
+# BigQuery設定
+BIGQUERY_DATASET = "linkcrew_ai_logs"
+BIGQUERY_TABLE = "conversation_logs"
+bigquery_client = bigquery.Client(project=PROJECT_ID)
+
+class Message(BaseModel):
+    role: str  # "user" or "assistant"
+    content: str
+
 class PromptRequest(BaseModel):
     prompt: str
     max_tokens: int = 4000
     temperature: float = 0.7
+    history: list[Message] = []  # 会話履歴（直近10件まで）
+    session_id: str = ""  # セッションID
+    conversation_turn: int = 1  # 会話番号
 
 class PromptResponse(BaseModel):
     response: str
@@ -45,17 +59,57 @@ async def health_check():
         "rag_location": RAG_LOCATION
     }
 
+def log_conversation_to_bigquery(
+    session_id: str,
+    user_message: str,
+    ai_response: str,
+    response_type: str,
+    conversation_turn: int
+):
+    """会話ログをBigQueryに保存"""
+    try:
+        table_id = f"{PROJECT_ID}.{BIGQUERY_DATASET}.{BIGQUERY_TABLE}"
+
+        rows_to_insert = [{
+            "session_id": session_id,
+            "timestamp": datetime.utcnow().isoformat(),
+            "user_message": user_message,
+            "ai_response": ai_response,
+            "response_type": response_type,
+            "conversation_turn": conversation_turn
+        }]
+
+        errors = bigquery_client.insert_rows_json(table_id, rows_to_insert)
+
+        if errors:
+            logger.error(f"BigQuery insert errors: {errors}")
+        else:
+            logger.info(f"Logged conversation to BigQuery: session={session_id}, turn={conversation_turn}")
+    except Exception as e:
+        logger.error(f"Failed to log to BigQuery: {str(e)}")
+
 async def try_rag_search(client, request: PromptRequest) -> tuple[str, bool]:
     """RAG検索を試行し、結果と成功フラグを返す"""
     try:
-        contents = [
+        # 会話履歴をContentsに変換
+        contents = []
+        for msg in request.history:
+            contents.append(
+                types.Content(
+                    role=msg.role,
+                    parts=[types.Part(text=msg.content)]
+                )
+            )
+
+        # 現在のプロンプトを追加
+        contents.append(
             types.Content(
                 role="user",
                 parts=[
                     types.Part(text=request.prompt)
                 ]
             )
-        ]
+        )
 
         # RAG tool configuration
         tools = [
@@ -139,22 +193,57 @@ async def try_rag_search(client, request: PromptRequest) -> tuple[str, bool]:
 
 async def general_llm_response(client, request: PromptRequest) -> str:
     """一般的なLLM応答を生成"""
-    system_prompt = """以下のガイドラインに従って質問に回答してください：
+    system_prompt = """あなたはLiNKCREW-AIです。
+LiNKCREW社の社内AIアシスタントとして、質問に回答してください。
 
-1. 質問に対して簡潔かつ正確に回答する
-2. 自己紹介や役割の説明は不要
+以下のガイドラインに従ってください：
+1. 自己紹介を求められた場合は「私はLiNKCREW-AIです」と明確に答える
+2. 質問に対して簡潔かつ正確に回答する
 3. コードは質問で明示的に要求された場合のみ提供する
 4. 日本語で分かりやすく説明する
 5. 必要に応じてベストプラクティスを含める"""
 
-    contents = [
-        types.Content(
-            role="user",
-            parts=[
-                types.Part(text=f"{system_prompt}\n\n質問: {request.prompt}")
-            ]
+    # 会話履歴をContentsに変換
+    contents = []
+
+    # システムプロンプトと会話履歴を統合
+    if len(request.history) == 0:
+        # 初回メッセージの場合はシステムプロンプトを含める
+        contents.append(
+            types.Content(
+                role="user",
+                parts=[
+                    types.Part(text=f"{system_prompt}\n\n質問: {request.prompt}")
+                ]
+            )
         )
-    ]
+    else:
+        # 会話履歴がある場合は、最初のメッセージにシステムプロンプトを含める
+        first_message = True
+        for msg in request.history:
+            if first_message and msg.role == "user":
+                contents.append(
+                    types.Content(
+                        role="user",
+                        parts=[types.Part(text=f"{system_prompt}\n\n質問: {msg.content}")]
+                    )
+                )
+                first_message = False
+            else:
+                contents.append(
+                    types.Content(
+                        role=msg.role,
+                        parts=[types.Part(text=msg.content)]
+                    )
+                )
+
+        # 現在のプロンプトを追加
+        contents.append(
+            types.Content(
+                role="user",
+                parts=[types.Part(text=request.prompt)]
+            )
+        )
 
     generate_content_config = types.GenerateContentConfig(
         temperature=request.temperature,
@@ -233,6 +322,9 @@ async def chat_with_rag(request: PromptRequest):
         )
 
         # 質問がLiNKCREW関連かどうかを事前判定
+        response_text = ""
+        response_type = "general"
+
         if is_linkcrew_related_question(request.prompt):
             logger.info("Question seems LiNKCREW-related, trying RAG search")
             # まずRAG検索を試行
@@ -241,24 +333,33 @@ async def chat_with_rag(request: PromptRequest):
             # LiNKCREW関連の質問の場合、RAGレスポンスがあれば常にLiNKCREW-knowledgeとして扱う
             if rag_response and len(rag_response.strip()) > 20:
                 logger.info("Using RAG response for LiNKCREW question")
-                return PromptResponse(
-                    response=f"**[LiNKCREW-knowledge]**\n\n{rag_response}",
-                    status="success"
-                )
+                response_text = f"**[LiNKCREW-knowledge]**\n\n{rag_response}"
+                response_type = "internal"
             else:
                 logger.info("No RAG response available, falling back to general LLM")
                 general_response = await general_llm_response(client, request)
-                return PromptResponse(
-                    response=f"**[一般回答]**\n\n{general_response}",
-                    status="success"
-                )
+                response_text = f"**[一般回答]**\n\n{general_response}"
+                response_type = "general"
         else:
             logger.info("Question not LiNKCREW-related, using general LLM directly")
             general_response = await general_llm_response(client, request)
-            return PromptResponse(
-                response=f"**[一般回答]**\n\n{general_response}",
-                status="success"
+            response_text = f"**[一般回答]**\n\n{general_response}"
+            response_type = "general"
+
+        # BigQueryにログを保存
+        if request.session_id:
+            log_conversation_to_bigquery(
+                session_id=request.session_id,
+                user_message=request.prompt,
+                ai_response=response_text,
+                response_type=response_type,
+                conversation_turn=request.conversation_turn
             )
+
+        return PromptResponse(
+            response=response_text,
+            status="success"
+        )
 
     except Exception as e:
         logger.error(f"Error processing prompt: {str(e)}")

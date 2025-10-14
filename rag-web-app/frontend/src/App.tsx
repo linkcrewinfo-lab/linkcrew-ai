@@ -2,6 +2,7 @@ import React from 'react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { CssBaseline, Box } from '@mui/material';
 import ChatInterface from './components/ChatInterface';
+import SpaceBackground from './components/SpaceBackground';
 
 const theme = createTheme({
   palette: {
@@ -65,31 +66,11 @@ function App() {
           height: '100vh',
           width: '100vw',
           maxWidth: '100%',
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
           position: 'relative',
           overflow: 'hidden',
-          // アニメーション付き背景
-          '&::before': {
-            content: '""',
-            position: 'absolute',
-            top: '-50%',
-            left: '-50%',
-            width: '200%',
-            height: '200%',
-            background: `
-              radial-gradient(circle at 25% 25%, rgba(99, 102, 241, 0.3) 0%, transparent 50%),
-              radial-gradient(circle at 75% 75%, rgba(236, 72, 153, 0.3) 0%, transparent 50%)
-            `,
-            animation: 'float 20s ease-in-out infinite',
-            zIndex: 0,
-          },
-          '@keyframes float': {
-            '0%, 100%': { transform: 'translate(0, 0) rotate(0deg)' },
-            '33%': { transform: 'translate(30px, -30px) rotate(120deg)' },
-            '66%': { transform: 'translate(-20px, 20px) rotate(240deg)' },
-          },
         }}
       >
+        <SpaceBackground />
         <ChatInterface />
       </Box>
     </ThemeProvider>

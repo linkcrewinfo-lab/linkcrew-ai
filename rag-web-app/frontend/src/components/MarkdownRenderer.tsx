@@ -8,6 +8,7 @@ interface MarkdownRendererProps {
 
 const StyledMarkdownContainer = styled(Box)(({ theme }) => ({
   color: 'white',
+  fontFamily: '"Share Tech Mono", monospace',
   '& *:first-child': {
     marginTop: 0,
   },
